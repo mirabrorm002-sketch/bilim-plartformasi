@@ -1,4 +1,13 @@
+
+import os
+import re
+import uuid
+
+import psycopg
+from psycopg.rows import dict_row
+
 from flask import Flask, render_template, request, jsonify
+
 from sympy import symbols, sympify, solve, simplify, sqrt
 from sympy.parsing.sympy_parser import (
     parse_expr,
@@ -6,13 +15,10 @@ from sympy.parsing.sympy_parser import (
     implicit_multiplication_application,
     convert_xor
 )
-import re
-import sqlite3
-import uuid
 
 app = Flask(__name__)
 
-DATABASE = "bilim.db"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 x, y, z = symbols("x y z")
 
@@ -34,9 +40,14 @@ allowed_names = {"x", "y", "z", "sqrt"}
 # MA'LUMOTLAR BAZASI
 
 def get_db():
-    connection = sqlite3.connect(DATABASE)
-    connection.row_factory = sqlite3.Row
-    return connection
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL sozlanmagan!")
+
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row,
+        sslmode="require"
+    )
 
 
 def init_db():
@@ -153,7 +164,10 @@ def register_student():
 
     with get_db() as db:
         db.execute(
-            "INSERT INTO students (id, name, xp) VALUES (?, ?, 0)",
+            """
+            INSERT INTO students (id, name, xp)
+            VALUES (%s, %s, 0)
+            """,
             (student_id, name)
         )
 
@@ -173,14 +187,14 @@ def update_student_xp():
     student_id = str(data.get("id", ""))
     amount = data.get("amount")
 
-    if amount != 10:
+    if type(amount) is not int or amount != 10:
         return jsonify({
             "error": "XP miqdori noto‘g‘ri."
         }), 400
 
     with get_db() as db:
         student = db.execute(
-            "SELECT id FROM students WHERE id = ?",
+            "SELECT id FROM students WHERE id = %s",
             (student_id,)
         ).fetchone()
 
@@ -190,12 +204,12 @@ def update_student_xp():
             }), 404
 
         db.execute(
-            "UPDATE students SET xp = xp + 10 WHERE id = ?",
+            "UPDATE students SET xp = xp + 10 WHERE id = %s",
             (student_id,)
         )
 
         updated = db.execute(
-            "SELECT xp FROM students WHERE id = ?",
+            "SELECT xp FROM students WHERE id = %s",
             (student_id,)
         ).fetchone()
 
